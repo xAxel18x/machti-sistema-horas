@@ -7,12 +7,14 @@ import RegistroHoras from './RegistroHoras';
 import ConsultarHoras from './ConsultarHoras';
 import AprobacionHoras from './AprobacionHoras';
 import GestionCostos from './GestionCostos';
+import RentabilidadServicios from './RentabilidadServicios';
 
 // Solo para mostrar: el valor guardado en la base de datos no cambia.
 const ETIQUETAS_ROL = {
   consultor: 'Consultor',
   pm: 'Project Manager',
   finanzas: 'Finanzas',
+  gerente: 'Gerente General',
 };
 
 // Ruta oficial por defecto al iniciar sesión según el rol
@@ -20,6 +22,7 @@ const RUTA_POR_DEFECTO = {
   consultor: '/horas',
   pm: '/clientes',
   finanzas: '/costos',
+  gerente: '/rentabilidad',
 };
 
 // Permisos exclusivos por cada ruta del sistema
@@ -43,6 +46,11 @@ const PERMISOS_RUTAS = {
     roles: ['finanzas'],
     modulo: 'Costos de personal',
     areaExclusiva: 'Finanzas',
+  },
+  '/rentabilidad': {
+    roles: ['gerente'],
+    modulo: 'Rentabilidad de servicios',
+    areaExclusiva: 'Gerencia General',
   },
 };
 
@@ -292,6 +300,24 @@ function ModuloFinanzas({ usuario }) {
   );
 }
 
+function ModuloGerente({ usuario }) {
+  return (
+    <div>
+      <nav className="pestanas" aria-label="Navegación del Gerente General">
+        <button
+          type="button"
+          className="pestana pestana--activa"
+          aria-current="page"
+        >
+          Rentabilidad de servicios
+        </button>
+      </nav>
+
+      <RentabilidadServicios key={usuario.id} />
+    </div>
+  );
+}
+
 export function VistaPrincipal({ usuario, rutaActual, onCambiarRuta, onSalir }) {
   const rolUsuario = usuario.rol ? usuario.rol.toLowerCase().trim() : '';
   const etiquetaRol = ETIQUETAS_ROL[rolUsuario] || usuario.rol;
@@ -354,11 +380,15 @@ export function VistaPrincipal({ usuario, rutaActual, onCambiarRuta, onSalir }) 
       return <ModuloFinanzas key={usuario.id} usuario={usuario} />;
     }
 
+    if (rolUsuario === 'gerente') {
+      return <ModuloGerente key={usuario.id} usuario={usuario} />;
+    }
+
     return <ModuloConsultor key={usuario.id} usuario={usuario} />;
   };
 
   return (
-    <div className="app">
+    <div className={`app${rolUsuario === 'gerente' ? ' app--gerente' : ''}`}>
       <header className="barra">
         <div className="barra__marca">
           <MarcaMach tamano={28} color="#FFFFFF" />

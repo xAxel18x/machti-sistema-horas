@@ -1018,6 +1018,175 @@ button, input, select {
   background: rgba(15, 30, 48, 0.6);
 }
 
+/* ---------- HU006: rentabilidad de servicios ---------- */
+
+.hu006 {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+
+.hu006 .modulo__cabecera,
+.hu006 .metricas-rejilla,
+.hu006 .aviso {
+  margin: 0;
+}
+
+.hu006__actualizacion {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  color: var(--suave);
+  font-size: 13px;
+}
+
+.hu006__panel {
+  min-width: 0;
+  padding: 24px;
+  background: var(--papel);
+  border: 1px solid var(--linea);
+  border-top: 4px solid var(--marino);
+  border-radius: 8px;
+}
+
+.hu006__panel h2 {
+  margin-bottom: 20px;
+  font-size: 18px;
+}
+
+.hu006__filtros {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.hu006__acciones {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.hu006__ayuda {
+  color: var(--suave);
+  font-size: 14px;
+}
+
+.hu006__ayuda + .metricas-rejilla {
+  margin-top: 12px;
+}
+
+.hu006__aviso {
+  padding: 14px 18px;
+  background: #FFF7E6;
+  border: 1px solid #E8CF9F;
+  border-radius: 8px;
+  color: #70470D;
+  font-size: 14px;
+}
+
+.hu006__tabla {
+  min-width: 1000px;
+}
+
+.hu006__servicio {
+  min-width: 210px;
+}
+
+.hu006__servicio strong,
+.hu006__servicio span,
+.hu006__numero small,
+.hu006__detalle {
+  display: block;
+}
+
+.hu006__servicio span {
+  margin-top: 4px;
+  color: var(--suave);
+}
+
+.hu006__numero {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.hu006__numero small,
+.hu006__detalle {
+  margin-top: 5px;
+  color: var(--suave);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.hu006__negativo {
+  color: var(--error);
+}
+
+.hu006__estado {
+  display: inline-flex;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hu006__estado--completo {
+  color: var(--ok);
+  background: var(--ok-fondo);
+  border-color: #B8DFCA;
+}
+
+.hu006__estado--incompleto {
+  color: #70470D;
+  background: #FFF7E6;
+  border-color: #E8CF9F;
+}
+
+.hu006__estado--sin_horas_aprobadas {
+  color: var(--suave);
+  background: var(--fondo);
+  border-color: var(--linea);
+}
+
+.hu006__reglas {
+  color: var(--suave);
+  font-size: 14px;
+}
+
+.hu006__reglas summary {
+  width: fit-content;
+  color: var(--marino);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hu006__reglas p {
+  margin-top: 10px;
+}
+
+@media (max-width: 700px) {
+  .app--gerente .barra {
+    flex-wrap: wrap;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .app--gerente .barra__usuario {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .hu006__filtros {
+    grid-template-columns: 1fr;
+  }
+
+  .hu006__panel {
+    padding: 18px;
+  }
+}
+
 @media (max-width: 640px) {
   .hu003__filtros {
     grid-template-columns: 1fr;

@@ -9,6 +9,7 @@ const rutasServicios = require('./routes/servicios');
 const rutasHoras = require('./routes/horas');
 const rutasAprobaciones = require('./routes/aprobaciones');
 const rutasCostos = require('./routes/costos');
+const rutasRentabilidad = require('./routes/rentabilidad');
 
 const app = express();
 
@@ -56,6 +57,13 @@ app.use(
   autenticar,
   permitirRoles('finanzas'),
   rutasCostos
+);
+
+app.use(
+  '/api/rentabilidad',
+  autenticar,
+  permitirRoles('gerente'),
+  rutasRentabilidad
 );
 
 const PORT = process.env.PORT || 4000;
