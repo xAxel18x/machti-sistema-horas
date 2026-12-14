@@ -8,6 +8,7 @@ import ConsultarHoras from './ConsultarHoras';
 import AprobacionHoras from './AprobacionHoras';
 import GestionCostos from './GestionCostos';
 import RentabilidadServicios from './RentabilidadServicios';
+import DashboardGerencial from './DashboardGerencial';
 
 // Solo para mostrar: el valor guardado en la base de datos no cambia.
 const ETIQUETAS_ROL = {
@@ -22,7 +23,7 @@ const RUTA_POR_DEFECTO = {
   consultor: '/horas',
   pm: '/clientes',
   finanzas: '/costos',
-  gerente: '/rentabilidad',
+  gerente: '/dashboard',
 };
 
 // Permisos exclusivos por cada ruta del sistema
@@ -46,6 +47,11 @@ const PERMISOS_RUTAS = {
     roles: ['finanzas'],
     modulo: 'Costos de personal',
     areaExclusiva: 'Finanzas',
+  },
+  '/dashboard': {
+    roles: ['gerente'],
+    modulo: 'Dashboard gerencial',
+    areaExclusiva: 'Gerencia General',
   },
   '/rentabilidad': {
     roles: ['gerente'],
@@ -300,20 +306,40 @@ function ModuloFinanzas({ usuario }) {
   );
 }
 
-function ModuloGerente({ usuario }) {
+function ModuloGerente({ usuario, rutaActual, onCambiarRuta }) {
+  const pestana = rutaActual === '/rentabilidad' ? 'rentabilidad' : 'dashboard';
+
   return (
     <div>
       <nav className="pestanas" aria-label="Navegación del Gerente General">
         <button
           type="button"
-          className="pestana pestana--activa"
-          aria-current="page"
+          className={`pestana ${
+            pestana === 'dashboard' ? 'pestana--activa' : ''
+          }`}
+          aria-current={pestana === 'dashboard' ? 'page' : undefined}
+          onClick={() => onCambiarRuta('/dashboard')}
+        >
+          Dashboard gerencial
+        </button>
+
+        <button
+          type="button"
+          className={`pestana ${
+            pestana === 'rentabilidad' ? 'pestana--activa' : ''
+          }`}
+          aria-current={pestana === 'rentabilidad' ? 'page' : undefined}
+          onClick={() => onCambiarRuta('/rentabilidad')}
         >
           Rentabilidad de servicios
         </button>
       </nav>
 
-      <RentabilidadServicios key={usuario.id} />
+      {pestana === 'rentabilidad' ? (
+        <RentabilidadServicios key={usuario.id} />
+      ) : (
+        <DashboardGerencial key={usuario.id} />
+      )}
     </div>
   );
 }
@@ -381,7 +407,14 @@ export function VistaPrincipal({ usuario, rutaActual, onCambiarRuta, onSalir }) 
     }
 
     if (rolUsuario === 'gerente') {
-      return <ModuloGerente key={usuario.id} usuario={usuario} />;
+      return (
+        <ModuloGerente
+          key={usuario.id}
+          usuario={usuario}
+          rutaActual={rutaActual}
+          onCambiarRuta={onCambiarRuta}
+        />
+      );
     }
 
     return <ModuloConsultor key={usuario.id} usuario={usuario} />;
