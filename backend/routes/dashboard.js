@@ -9,15 +9,24 @@ async function cargarTablaCompleta(nombreTabla, columnas, columnaOrden = 'id') {
   let desde = 0;
 
   while (true) {
-    const { data, error } = await supabase
+    let consulta = supabase
       .from(nombreTabla)
       .select(columnas)
-      .order(columnaOrden, { ascending: true })
-      .range(desde, desde + TAMANO_PAGINA - 1);
+      .order(columnaOrden, { ascending: true });
+    // Desempatar nombres/fechas para no omitir o repetir filas entre páginas
+    if (columnaOrden !== 'id') {
+      consulta = consulta.order('id', { ascending: true });
+    }
+    const { data, error } = await consulta.range(
+      desde, desde + TAMANO_PAGINA - 1
+    );
 
     if (error) throw error;
 
-    const filas = Array.isArray(data) ? data : [];
+    if (!Array.isArray(data)) {
+      throw new Error(`No se recibió un listado válido de ${nombreTabla}.`);
+    }
+    const filas = data;
     acumulado.push(...filas);
 
     if (filas.length < TAMANO_PAGINA) break;
@@ -134,15 +143,13 @@ router.get('/', async (req, res) => {
         const fecha = String(r.fecha || '').slice(0, 10);
         const mes = fecha.slice(0, 7);
 
-        let ingresoCentavos = 0;
-        let costoCentavos = 0;
+        let ingreso = 0;
+        let costo = 0;
         let estadoCosto = 'no_aplica';
 
         if (estado === 'aprobado') {
           if (esFacturable) {
-            ingresoCentavos = Math.round(
-              horas * servicio.tarifa_cliente * 100
-            );
+            ingreso = horas * servicio.tarifa_cliente;
           }
 
           const listaCostos = costosPorColaborador.get(r.consultor_id) || [];
@@ -153,13 +160,13 @@ router.get('/', async (req, res) => {
           );
 
           if (aplicables.length === 1) {
-            costoCentavos = Math.round(
-              horas * Number(aplicables[0].costo_hora) * 100
-            );
+            costo = horas * Number(aplicables[0].costo_hora);
             estadoCosto = 'ok';
           } else if (aplicables.length === 0) {
+            costo = null;
             estadoCosto = 'sin_costo';
           } else {
+            costo = null;
             estadoCosto = 'solapado';
           }
         }
@@ -176,8 +183,8 @@ router.get('/', async (req, res) => {
           horas,
           es_facturable: esFacturable,
           estado,
-          ingreso: ingresoCentavos / 100,
-          costo: costoCentavos / 100,
+          ingreso,
+          costo,
           estado_costo: estadoCosto,
         };
       });

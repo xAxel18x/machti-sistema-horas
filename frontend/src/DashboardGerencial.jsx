@@ -1,19 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from './api';
+import {
+  calcularConsolidado,
+  fechaActualPeru,
+  FILTROS_INICIALES,
+} from './dashboardCalculos';
 import './DashboardGerencial.css';
 
 const INTERVALO_ACTUALIZACION = 5000;
 const LISTA_VACIA = [];
 const CATALOGOS_VACIOS = { clientes: [], pms: [], consultores: [] };
-
-const FILTROS_INICIALES = {
-  cliente: '',
-  servicio: '',
-  pm: '',
-  consultor: '',
-  mes: '',
-  estado: '',
-};
 
 const formatoMoneda = new Intl.NumberFormat('es-PE', {
   style: 'currency',
@@ -34,15 +30,19 @@ const formatoFecha = new Intl.DateTimeFormat('es-PE', {
 });
 
 function formatearMoneda(valor) {
-  return formatoMoneda.format(Number(valor || 0));
+  return valor === null || valor === undefined
+    ? '—' : formatoMoneda.format(Number(valor));
 }
 
 function formatearHoras(valor) {
   return `${formatoNumero.format(Number(valor || 0))} h`;
 }
 
-function formatearPorcentaje(valor) {
-  return `${formatoNumero.format(Number(valor || 0))} %`;
+function formatearPorcentaje(valor, incompleto = false) {
+  if (valor === null || valor === undefined) {
+    return incompleto ? '—' : 'No aplica';
+  }
+  return `${formatoNumero.format(Number(valor))} %`;
 }
 
 function formatearFechaHora(iso) {
@@ -78,6 +78,16 @@ export default function DashboardGerencial() {
           );
           fallo.estado = respuesta.status;
           throw fallo;
+        }
+
+        if (
+          !Array.isArray(cuerpo?.servicios) ||
+          !Array.isArray(cuerpo?.registros) ||
+          !Array.isArray(cuerpo?.catalogos?.clientes) ||
+          !Array.isArray(cuerpo?.catalogos?.pms) ||
+          !Array.isArray(cuerpo?.catalogos?.consultores)
+        ) {
+          throw new Error('El servidor no devolvió un dashboard válido.');
         }
 
         if (activo) {
@@ -131,212 +141,11 @@ export default function DashboardGerencial() {
     );
   }, [servicios, filtros.cliente, filtros.pm]);
 
-  // Motor principal de filtrado y cálculo consolidado
-  const consolidado = useMemo(() => {
-    const hoyIso = new Date().toISOString().slice(0, 10);
-
-    // Servicios en los que cada consultor registró horas
-    const serviciosConHorasDeConsultor = new Set();
-    if (filtros.consultor) {
-      registros.forEach((r) => {
-        if (r.consultor_id === filtros.consultor) {
-          serviciosConHorasDeConsultor.add(r.servicio_id);
-        }
-      });
-    }
-
-    // 1. Filtrar servicios base por Cliente, Proyecto/Servicio, PM y Consultor
-    let serviciosCandidatos = servicios.filter((s) => {
-      if (filtros.cliente && s.cliente_id !== filtros.cliente) return false;
-      if (filtros.servicio && s.id !== filtros.servicio) return false;
-      if (filtros.pm && s.pm_id !== filtros.pm) return false;
-      if (
-        filtros.consultor &&
-        !s.consultores_asignados.includes(filtros.consultor) &&
-        !serviciosConHorasDeConsultor.has(s.id)
-      ) {
-        return false;
-      }
-      if (filtros.estado === 'servicio:en_ejecucion') {
-        return !s.fecha_fin || s.fecha_fin >= hoyIso;
-      }
-      if (filtros.estado === 'servicio:finalizado') {
-        return Boolean(s.fecha_fin && s.fecha_fin < hoyIso);
-      }
-      return true;
-    });
-
-    const idsCandidatos = new Set(serviciosCandidatos.map((s) => s.id));
-
-    // 2. Filtrar registros de horas asociados
-    const registrosFiltrados = registros.filter((r) => {
-      if (!idsCandidatos.has(r.servicio_id)) return false;
-      if (filtros.consultor && r.consultor_id !== filtros.consultor) {
-        return false;
-      }
-      if (filtros.mes && r.mes !== filtros.mes) return false;
-      if (filtros.estado.startsWith('horas:')) {
-        const estadoBuscado = filtros.estado.replace('horas:', '');
-        if (r.estado !== estadoBuscado) return false;
-      }
-      return true;
-    });
-
-    // Agrupar registros filtrados por servicio
-    const registrosPorServicio = new Map();
-    registrosFiltrados.forEach((r) => {
-      if (!registrosPorServicio.has(r.servicio_id)) {
-        registrosPorServicio.set(r.servicio_id, []);
-      }
-      registrosPorServicio.get(r.servicio_id).push(r);
-    });
-
-    if (filtros.estado === 'servicio:con_horas') {
-      serviciosCandidatos = serviciosCandidatos.filter((s) =>
-        registrosPorServicio.has(s.id)
-      );
-    } else if (filtros.estado === 'servicio:sin_horas') {
-      serviciosCandidatos = serviciosCandidatos.filter(
-        (s) => !registrosPorServicio.has(s.id)
-      );
-    }
-
-    // Escenario 3: si se filtra un mes (o estado de horas) sin registros ni facturación,
-    // o no hay servicios ni registros para la combinación seleccionada
-    const filtroExigeActividad =
-      Boolean(filtros.mes) || filtros.estado.startsWith('horas:');
-
-    const sinDatos = filtroExigeActividad
-      ? registrosFiltrados.length === 0
-      : serviciosCandidatos.length === 0 && registrosFiltrados.length === 0;
-
-    if (sinDatos) {
-      return {
-        sinDatos: true,
-        ventasProyectadas: 0,
-        ingresos: 0,
-        costos: 0,
-        margen: 0,
-        rentabilidadPct: 0,
-        horasTrabajadas: 0,
-        horasAprobadas: 0,
-        horasPendientes: 0,
-        horasObservadas: 0,
-        horasNoFacturables: 0,
-        horasFacturables: 0,
-        registrosSinCosto: 0,
-        detalleServicios: LISTA_VACIA,
-      };
-    }
-
-    // Si hay un filtro de mes o de estado de horas activo, enfocamos los servicios con actividad en dicho filtro
-    const serviciosActivos = filtroExigeActividad
-      ? serviciosCandidatos.filter((s) => registrosPorServicio.has(s.id))
-      : serviciosCandidatos;
-
-    let ventasProyectadasCent = 0;
-    let ingresosCent = 0;
-    let costosCent = 0;
-
-    let horasTrabajadasCent = 0;
-    let horasAprobadasCent = 0;
-    let horasPendientesCent = 0;
-    let horasObservadasCent = 0;
-    let horasNoFacturablesCent = 0;
-    let horasFacturablesCent = 0;
-    let registrosSinCosto = 0;
-
-    const detalleServicios = serviciosActivos.map((s) => {
-      const lista = registrosPorServicio.get(s.id) || LISTA_VACIA;
-      const proyCent = Math.round(Number(s.ventas_proyectadas || 0) * 100);
-      ventasProyectadasCent += proyCent;
-
-      let ingServCent = 0;
-      let cosServCent = 0;
-      let hTrabCent = 0;
-      let hAprobCent = 0;
-      let hPendCent = 0;
-      let hNoFactCent = 0;
-      let sinCostoServ = 0;
-
-      lista.forEach((r) => {
-        const hCent = Math.round(Number(r.horas || 0) * 100);
-        hTrabCent += hCent;
-        horasTrabajadasCent += hCent;
-
-        if (r.es_facturable) {
-          horasFacturablesCent += hCent;
-        } else {
-          hNoFactCent += hCent;
-          horasNoFacturablesCent += hCent;
-        }
-
-        if (r.estado === 'aprobado') {
-          hAprobCent += hCent;
-          horasAprobadasCent += hCent;
-
-          const iCent = Math.round(Number(r.ingreso || 0) * 100);
-          const cCent = Math.round(Number(r.costo || 0) * 100);
-          ingServCent += iCent;
-          cosServCent += cCent;
-          ingresosCent += iCent;
-          costosCent += cCent;
-
-          if (r.estado_costo !== 'ok') {
-            sinCostoServ += 1;
-            registrosSinCosto += 1;
-          }
-        } else if (r.estado === 'pendiente') {
-          hPendCent += hCent;
-          horasPendientesCent += hCent;
-        } else if (r.estado === 'observado') {
-          horasObservadasCent += hCent;
-        }
-      });
-
-      const margenServCent = ingServCent - cosServCent;
-      const rentServPct =
-        ingServCent > 0
-          ? Math.round((margenServCent / ingServCent) * 10000) / 100
-          : 0;
-
-      return {
-        ...s,
-        horas_trabajadas: hTrabCent / 100,
-        horas_aprobadas: hAprobCent / 100,
-        horas_pendientes: hPendCent / 100,
-        horas_no_facturables: hNoFactCent / 100,
-        ingresos: ingServCent / 100,
-        costos: cosServCent / 100,
-        margen: margenServCent / 100,
-        rentabilidad_pct: rentServPct,
-        registros_sin_costo: sinCostoServ,
-      };
-    });
-
-    const margenCent = ingresosCent - costosCent;
-    const rentabilidadPct =
-      ingresosCent > 0
-        ? Math.round((margenCent / ingresosCent) * 10000) / 100
-        : 0;
-
-    return {
-      sinDatos: false,
-      ventasProyectadas: ventasProyectadasCent / 100,
-      ingresos: ingresosCent / 100,
-      costos: costosCent / 100,
-      margen: margenCent / 100,
-      rentabilidadPct,
-      horasTrabajadas: horasTrabajadasCent / 100,
-      horasAprobadas: horasAprobadasCent / 100,
-      horasPendientes: horasPendientesCent / 100,
-      horasObservadas: horasObservadasCent / 100,
-      horasNoFacturables: horasNoFacturablesCent / 100,
-      horasFacturables: horasFacturablesCent / 100,
-      registrosSinCosto,
-      detalleServicios,
-    };
-  }, [servicios, registros, filtros]);
+  const hoy = fechaActualPeru();
+  const consolidado = useMemo(
+    () => calcularConsolidado(servicios, registros, filtros, hoy),
+    [servicios, registros, filtros, hoy]
+  );
 
   function actualizarFiltro(campo, valor) {
     setFiltros((prev) => ({
@@ -525,6 +334,9 @@ export default function DashboardGerencial() {
                     <option value="horas:observado">Horas observadas</option>
                   </optgroup>
                   <optgroup label="Estado operativo del servicio">
+                    <option value="servicio:por_iniciar">
+                      Servicio por iniciar
+                    </option>
                     <option value="servicio:en_ejecucion">
                       Servicio en ejecución
                     </option>
@@ -546,7 +358,7 @@ export default function DashboardGerencial() {
               <span className="hu007__kpi-sub">
                 Mostrando indicadores para{' '}
                 <strong>{consolidado.detalleServicios.length}</strong>{' '}
-                servicio(s) activo(s) en la selección.
+                servicio(s) en la selección.
               </span>
               <button
                 type="button"
@@ -587,7 +399,7 @@ export default function DashboardGerencial() {
                   {formatearMoneda(consolidado.ventasProyectadas)}
                 </strong>
                 <span className="hu007__kpi-sub">
-                  Valor contratado (tarifa × horas)
+                  Valor total contratado de los servicios seleccionados
                 </span>
               </article>
 
@@ -597,7 +409,7 @@ export default function DashboardGerencial() {
                   {formatearMoneda(consolidado.ingresos)}
                 </strong>
                 <span className="hu007__kpi-sub">
-                  Facturación por horas aprobadas
+                  Horas aprobadas facturables × tarifa
                 </span>
               </article>
 
@@ -613,7 +425,9 @@ export default function DashboardGerencial() {
 
               <article
                 className={`hu007__kpi ${
-                  consolidado.margen < 0
+                  consolidado.informacionIncompleta
+                    ? 'hu007__kpi--costos'
+                    : consolidado.margen < 0
                     ? 'hu007__kpi--negativo'
                     : 'hu007__kpi--margen'
                 }`}
@@ -635,7 +449,9 @@ export default function DashboardGerencial() {
 
               <article
                 className={`hu007__kpi ${
-                  consolidado.rentabilidadPct < 0
+                  consolidado.rentabilidadPct === null
+                    ? 'hu007__kpi--costos'
+                    : consolidado.rentabilidadPct < 0
                     ? 'hu007__kpi--negativo'
                     : 'hu007__kpi--margen'
                 }`}
@@ -650,21 +466,26 @@ export default function DashboardGerencial() {
                       : ''
                   }`}
                 >
-                  {formatearPorcentaje(consolidado.rentabilidadPct)}
+                  {formatearPorcentaje(
+                    consolidado.rentabilidadPct,
+                    consolidado.informacionIncompleta
+                  )}
                 </strong>
                 <span className="hu007__kpi-sub">
-                  Margen sobre ingresos reales
+                  Margen sobre ingresos por horas aprobadas facturables
                 </span>
               </article>
             </div>
           </div>
 
-          {consolidado.registrosSinCosto > 0 && (
-            <p className="hu007__nota-incompletos">
-              Nota financiera: {consolidado.registrosSinCosto} registro(s) de
-              horas aprobadas aún no cuentan con tarifa de costo interno vigente
-              para su fecha trabajada. Asigna sus tarifas en el módulo de
-              Finanzas para reflejar el 100 % del costo interno.
+          {consolidado.informacionIncompleta && (
+            <p className="hu007__nota-incompletos" role="status">
+              Información incompleta: {consolidado.registrosSinCosto} registro(s)
+              aprobado(s) sin costo para su fecha de trabajo y{' '}
+              {consolidado.registrosConCostosSolapados} con costos solapados.
+              El costo, margen y porcentaje del conjunto quedan pendientes
+              hasta completar o corregir el historial en Finanzas. Los ingresos
+              sí pueden consultarse.
             </p>
           )}
 
@@ -892,11 +713,15 @@ export default function DashboardGerencial() {
                         </td>
                         <td className="hu007__numero">
                           {formatearMoneda(s.costos)}
-                          {s.registros_sin_costo > 0 && (
+                          {s.estado_calculo === 'incompleto' && (
                             <div>
                               <span className="hu007__badge hu007__badge--warn">
-                                Costo parcial
+                                Información incompleta
                               </span>
+                              <div className="hu007__kpi-sub">
+                                {s.registros_sin_costo} sin costo;{' '}
+                                {s.registros_con_costos_solapados} solapados.
+                              </div>
                             </div>
                           )}
                         </td>
@@ -910,14 +735,20 @@ export default function DashboardGerencial() {
                         <td className="hu007__numero">
                           <span
                             className={`hu007__badge ${
-                              s.horas_aprobadas === 0
+                              s.estado_calculo === 'incompleto'
+                                ? 'hu007__badge--warn'
+                                : s.horas_aprobadas === 0 ||
+                                  s.rentabilidad_pct === null
                                 ? 'hu007__badge--neutral'
                                 : s.rentabilidad_pct >= 0
                                 ? 'hu007__badge--ok'
                                 : 'hu007__badge--warn'
                             }`}
                           >
-                            {formatearPorcentaje(s.rentabilidad_pct)}
+                            {formatearPorcentaje(
+                              s.rentabilidad_pct,
+                              s.estado_calculo === 'incompleto'
+                            )}
                           </span>
                         </td>
                       </tr>
@@ -927,6 +758,31 @@ export default function DashboardGerencial() {
               </div>
             )}
           </section>
+
+          <details className="hu006__reglas">
+            <summary>Cómo se calculan los indicadores</summary>
+            <p>
+              Ingresos: horas aprobadas facturables × tarifa del servicio.
+              Costo: todas las horas aprobadas, incluidas las no facturables,
+              multiplicadas por el costo del colaborador aplicable a la fecha
+              del trabajo. Margen: ingresos − costo. Rentabilidad: margen ÷
+              ingresos × 100; con horas aprobadas e ingresos en cero, no aplica.
+            </p>
+            <p>
+              Las ventas proyectadas representan el valor completo contratado
+              (tarifa × horas contratadas), contado una vez por servicio.
+              No se prorratean por mes ni por consultor. Al seleccionar un mes
+              o un estado de horas se incluyen los servicios con registros que
+              coincidan; si no hay registros, todos los indicadores quedan en
+              cero. Proyecto y servicio se consultan en el mismo selector.
+            </p>
+            <p>
+              El mes corresponde a la fecha del trabajo. Los estados por iniciar,
+              en ejecución y finalizado se determinan con las fechas del servicio
+              y el día actual de Perú. Un costo faltante o solapado deja
+              pendientes los indicadores que dependen de él.
+            </p>
+          </details>
         </>
       )}
     </section>
